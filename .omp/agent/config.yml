@@ -1,5 +1,5 @@
 modelRoles:
-  default: openai-codex/gpt-6.1-sol:medium
+  default: openai-codex/gpt-6.2-sol:medium
   smol: openai-codex/gpt-6-luna
   slow: amazon-bedrock/global.anthropic.claude-opus-5-5:medium
   plan: "@slow"
