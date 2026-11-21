@@ -8,7 +8,7 @@ modelRoles:
   task: amazon-bedrock/global.anthropic.claude-haiku-5-5
   advisor: openai-codex/gpt-6-astra:medium
 enabledModels:
-  - amazon-bedrock/global.anthropic.claude-fable-5-1
+  - amazon-bedrock/global.anthropic.claude-fable-5-2
   - amazon-bedrock/global.anthropic.claude-opus-5-5
   - amazon-bedrock/global.anthropic.claude-sonnet-5-5
   - amazon-bedrock/global.anthropic.claude-haiku-5-5
@@ -59,7 +59,7 @@ retry:
       - amazon-bedrock/global.anthropic.claude-opus-5-5:medium
     advisor:
       - amazon-bedrock/global.openai.gpt-6-astra:medium
-      - amazon-bedrock/global.anthropic.claude-fable-5-1:high
+      - amazon-bedrock/global.anthropic.claude-fable-5-2:high
     task:
       - copilot/claude-haiku-5.5
       - openai-codex/gpt-6-luna
