@@ -1,12 +1,12 @@
 modelRoles:
   default: openai-codex/gpt-6.2-sol:medium
   smol: openai-codex/gpt-6-luna
-  slow: amazon-bedrock/global.anthropic.claude-opus-5-5:medium
+  slow: github-copilot/claude-opus-5.5-1m:medium
   plan: "@slow"
   commit: "@smol"
   tiny: "@smol"
   task: openai-codex/gpt-6.1-terra
-  implementation: amazon-bedrock/global.anthropic.claude-sonnet-5-5
+  implementation: github-copilot/claude-sonnet-5.5-1m:medium
   advisor: openai-codex/gpt-6.2-astra:medium
 enabledModels:
   - amazon-bedrock/global.anthropic.claude-fable-5-2
@@ -30,7 +30,9 @@ enabledModels:
   - github-copilot/gemini-3.8-flash
   - github-copilot/claude-haiku-5.5
   - github-copilot/claude-sonnet-5.5
+  - github-copilot/claude-sonnet-5.5-1m
   - github-copilot/claude-opus-5.5
+  - github-copilot/claude-opus-5.5-1m
 symbolPreset: unicode
 composer:
   shape: band
@@ -47,19 +49,21 @@ task:
     scout: "@smol"
     sonic: "@smol"
     reviewer: "@slow"
-    security-reviewer: "@slow"
+    security-reviewer: "@security"
   disabledAgents: []
 retry:
   modelFallback: true
   fallbackChains:
     default:
+      - github-copilot/gpt-6.2-sol:medium
       - amazon-bedrock/global.openai.gpt-6.2-sol:medium
     smol:
       - github-copilot/gpt-6-luna
+      - github-copilot/claude-haiku-5.5
       - amazon-bedrock/global.openai.gpt-6-luna
       - amazon-bedrock/global.anthropic.claude-haiku-5-5
     slow:
-      - amazon-bedrock/global.openai.gpt-6.2-sol
+      - amazon-bedrock/global.anthropic.claude-opus-5-5:medium
     advisor:
       - github-copilot/gpt-6.3-astra:medium
       - amazon-bedrock/global.openai.gpt-6.3-astra:medium
@@ -67,6 +71,8 @@ retry:
     task:
       - github-copilot/gpt-6.1-terra
       - amazon-bedrock/global.openai.gpt-6.1-terra
+    implementation:
+      - amazon-bedrock/global.anthropic.claude-sonnet-5-5
   fallbackRevertPolicy: cooldown-expiry
   usageAwareFallback: true
   usageReservePct: 15
