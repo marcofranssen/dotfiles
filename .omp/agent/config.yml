@@ -13,17 +13,17 @@ enabledModels:
   - amazon-bedrock/global.anthropic.claude-opus-5-5
   - amazon-bedrock/global.anthropic.claude-sonnet-5-5
   - amazon-bedrock/global.anthropic.claude-haiku-5-5
-  - amazon-bedrock/global.openai.gpt-6.2-astra
+  - amazon-bedrock/global.openai.gpt-6.3-astra
   - amazon-bedrock/global.openai.gpt-6.2-sol
   - amazon-bedrock/global.openai.gpt-6.1-terra
   - amazon-bedrock/global.openai.gpt-6-luna
   - amazon-bedrock/minimax.minimax-m2.5
   - amazon-bedrock/nvidia.nemotron-super-3-120b
-  - openai-codex/gpt-6.2-astra
+  - openai-codex/gpt-6.3-astra
   - openai-codex/gpt-6.2-sol
   - openai-codex/gpt-6.1-terra
   - openai-codex/gpt-6-luna
-  - github-copilot/gpt-6.2-astra
+  - github-copilot/gpt-6.3-astra
   - github-copilot/gpt-6.2-sol
   - github-copilot/gpt-6.1-terra
   - github-copilot/gpt-6-luna
@@ -61,7 +61,8 @@ retry:
     slow:
       - amazon-bedrock/global.openai.gpt-6.2-sol
     advisor:
-      - amazon-bedrock/global.openai.gpt-6.2-astra:medium
+      - github-copilot/gpt-6.3-astra:medium
+      - amazon-bedrock/global.openai.gpt-6.3-astra:medium
       - amazon-bedrock/global.anthropic.claude-fable-5-2:high
     task:
       - github-copilot/gpt-6.1-terra
