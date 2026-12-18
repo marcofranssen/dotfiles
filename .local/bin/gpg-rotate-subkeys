@@ -2,7 +2,7 @@
 # gpg-rotate-subkeys: rotate the signing, encryption and authentication
 # subkeys of an OpenPGP key and write a fresh backup set to a directory you
 # choose. Companion script to my GPG series:
-# https://marcofranssen.nl/automate-gpg-subkey-rotation-part-4
+# https://marcofranssen.nl/post-quantum-gpg-encryption-ml-kem-p-384-and-p-521
 #
 # Works with bash 3.2 (macOS) and later. Tested with GnuPG 2.5.24.
 set -euo pipefail
@@ -12,9 +12,19 @@ usage() {
   cat <<'EOF'
 Usage: gpg-rotate-subkeys [options] FINGERPRINT BACKUP_DIR
 
-Rotate the signing, encryption and authentication subkeys of FINGERPRINT,
-shorten the old subkeys that are still valid, and write a backup set to a new
-timestamped directory inside BACKUP_DIR.
+Add P-384 signing, P-521 and LibrePGP hybrid ML-KEM encryption, and a separate
+P-521 authentication subkey to FINGERPRINT. Test the new signing and encryption
+subkeys before shortening the old ones, then write a backup inside BACKUP_DIR.
+Use GnuPG 2.5.24 or another release that supports kyber768 and
+--require-pqc-encryption. Select the hybrid subkey explicitly for PQ encryption.
+
+This is a full rotation, not the encryption-only procedure in the guide.
+Unlike the original Part 4 script, this version does not create a cv25519
+subkey. Use github-signing-public.asc for GitHub commit verification; it
+omits the hybrid encryption subkeys. Share the unfiltered public-key.asc
+with people who encrypt files for you.
+
+Guide: https://marcofranssen.nl/post-quantum-gpg-encryption-ml-kem-p-384-and-p-521
 
 Options:
   --import FILE            Import this full secret-key backup first. Required
@@ -59,6 +69,8 @@ FPR=$(printf '%s' "$1" | tr '[:lower:]' '[:upper:]')
 BACKUP_ROOT=$2
 
 command -v gpg >/dev/null 2>&1 || die "gpg not found in PATH"
+gpg --dump-options | grep -Fx -- --require-pqc-encryption >/dev/null ||
+  die "this script needs GnuPG with --require-pqc-encryption (tested with 2.5.24)"
 case "$FPR" in '' | *[!0-9A-F]*) die "FINGERPRINT must be the full hexadecimal fingerprint" ;; esac
 [ ${#FPR} -eq 40 ] || [ ${#FPR} -eq 64 ] || die "FINGERPRINT must be the full 40 or 64 character fingerprint"
 [ -d "$BACKUP_ROOT" ] && [ -w "$BACKUP_ROOT" ] || die "BACKUP_DIR must be an existing, writable directory: $BACKUP_ROOT"
@@ -126,7 +138,7 @@ OUT="$BACKUP_ROOT/gpg-$(printf '%s' "$FPR" | tail -c 16)-$(date +%Y%m%dT%H%M%S)"
 printf 'Key:             %s\n' "$FPR"
 printf 'Primary key:     %s\n' "$PRIMARY_NOTE"
 printf 'Primary expires: %s\n' "$(fmt_date "$(primary_field 7 | sed 's/^$/0/')")"
-printf 'New subkeys:     ed25519 sign, cv25519 encr, ed25519 auth, expiring in %s\n' "$EXPIRE"
+printf 'New subkeys:     nistp384 sign, nistp521 encr, kyber768 encr, nistp521 auth, expiring in %s\n' "$EXPIRE"
 printf 'Shorten to %s:\n' "$OVERLAP"
 if [ -n "$RETIRE" ]; then describe "$RETIRE"; else echo "    (none)"; fi
 if [ -n "$SKIP" ]; then
@@ -180,7 +192,7 @@ fi
 add_subkey() {
   local before f
   before=" $(subkeys | awk '{print $1}' | tr '\n' ' ')"
-  gpg --quick-add-key "$FPR" "$1" "$2" "$EXPIRE" >&2 || die "adding the $2 subkey failed"
+  gpg --quick-add-key "$FPR" "$1" "$2" "$EXPIRE" >&2 || die "adding the $1 $2 subkey failed"
   for f in $(subkeys | awk '{print $1}'); do
     case "$before" in *" $f "*) ;; *) echo "$f"; return ;; esac
   done
@@ -188,12 +200,21 @@ add_subkey() {
 }
 
 info "Adding new subkeys"
-NEW_S=$(add_subkey ed25519 sign)
-NEW_E=$(add_subkey cv25519 encr)
-NEW_A=$(add_subkey ed25519 auth)
+NEW_S=$(add_subkey nistp384 sign)
+NEW_E_P521=$(add_subkey nistp521 encr)
+NEW_E_HYBRID=$(add_subkey kyber768 encr)
+NEW_A=$(add_subkey nistp521 auth)
 
-NEW_MAX=$(subkeys | awk -v s="$NEW_S" -v e="$NEW_E" -v a="$NEW_A" '($1==s||$1==e||$1==a) && $4>m {m=$4} END {print m+0}')
-NEW_MIN=$(subkeys | awk -v s="$NEW_S" -v e="$NEW_E" -v a="$NEW_A" '($1==s||$1==e||$1==a) && (m==""||$4<m) {m=$4} END {print m+0}')
+read -r NEW_MIN NEW_MAX <<EOF
+$(subkeys | awk -v keys="$NEW_S $NEW_E_P521 $NEW_E_HYBRID $NEW_A" '
+  BEGIN {n=split(keys,k); for (i=1;i<=n;i++) selected[k[i]]=1}
+  $1 in selected {
+    if (count++ == 0 || $4+0<min) min=$4+0
+    if ($4+0>max) max=$4+0
+  }
+  END {if (count==n) print min, max}')
+EOF
+[ -n "$NEW_MAX" ] || die "could not find all new subkeys"
 PRIMARY_EXP=$(primary_field 7)
 if [ -n "$PRIMARY_EXP" ] && [ "$PRIMARY_EXP" -lt "$NEW_MAX" ]; then
   info "The primary key would expire before the new subkeys; extending it by $PRIMARY_EXPIRE"
@@ -201,6 +222,24 @@ if [ -n "$PRIMARY_EXP" ] && [ "$PRIMARY_EXP" -lt "$NEW_MAX" ]; then
   PRIMARY_EXP=$(primary_field 7)
   [ -z "$PRIMARY_EXP" ] || [ "$PRIMARY_EXP" -ge "$NEW_MAX" ] || die "--primary-expire $PRIMARY_EXPIRE still ends before the new subkeys"
 fi
+
+info "Checking a signature with the new P-384 signing subkey"
+printf 'gpg-rotate-subkeys check\n' | gpg --local-user "$NEW_S!" --clearsign |
+  gpg --batch --status-fd 1 --verify 2>/dev/null | grep "VALIDSIG $NEW_S" >/dev/null ||
+  die "signing with $NEW_S failed"
+
+check_encryption() {
+  local recipient=$1 sample='gpg-rotate-subkeys check' plaintext
+  shift
+  plaintext=$(printf '%s\n' "$sample" |
+    gpg --batch --trust-model always "$@" --encrypt --recipient "$recipient!" |
+    gpg --decrypt) && [ "$plaintext" = "$sample" ] ||
+    die "encryption round trip failed for $recipient"
+}
+
+info "Checking encryption and decryption with both new encryption subkeys"
+check_encryption "$NEW_E_P521"
+check_encryption "$NEW_E_HYBRID" --require-pqc-encryption
 
 if [ -n "$RETIRE" ]; then
   info "Shortening the old subkeys to $OVERLAP"
@@ -213,6 +252,11 @@ info "Writing the rotated backup to $OUT"
 gpg --armor --output "$OUT/secret-keys.asc" --export-secret-keys "$FPR"
 gpg --armor --output "$OUT/secret-subkeys.asc" --export-secret-subkeys "$FPR"
 gpg --armor --output "$OUT/public-key.asc" --export "$FPR"
+# GitHub verifies signatures and does not document LibrePGP hybrid support.
+# Keep the rest of the certificate, including expired classical subkeys.
+gpg --armor --export-options no-export-minimal,no-export-clean,keep-expired-subkeys \
+  --export-filter 'drop-subkey=algostr = ky768_bp256' \
+  --output "$OUT/github-signing-public.asc" --export "$FPR"
 gpg --export-ownertrust >"$OUT/ownertrust.txt"
 gpg --export-ssh-key "$NEW_A!" >"$OUT/id_gpg.pub"
 
@@ -226,11 +270,6 @@ if [ -n "$IMPORTED" ]; then
   [ "$(primary_field 15)" = "#" ] || die "the primary secret key is still present"
   IMPORTED=""
 fi
-
-info "Checking a signature with the new signing subkey"
-printf 'gpg-rotate-subkeys check\n' | gpg --local-user "$NEW_S!" --clearsign |
-  gpg --batch --status-fd 1 --verify 2>/dev/null | grep "VALIDSIG $NEW_S" >/dev/null ||
-  die "signing with $NEW_S failed"
 
 gpg --list-secret-keys --keyid-format long --with-subkey-fingerprint "$FPR"
 
@@ -247,9 +286,18 @@ Done. Store $OUT in your protected offline locations.
 It contains your full secret key: don't leave it on a synced or unencrypted disk.
 
 New subkeys:
-  signing         $NEW_S
-  encryption      $NEW_E
-  authentication  $NEW_A (keygrip $NEW_A_GRIP)
+  signing (P-384)          $NEW_S
+  encryption (P-521)       $NEW_E_P521
+  encryption (hybrid)      $NEW_E_HYBRID
+  authentication (P-521)   $NEW_A (keygrip $NEW_A_GRIP)
+
+For post-quantum encryption, select the hybrid fingerprint with a trailing !
+and pass --require-pqc-encryption. Do not add a classical-only recipient
+to the same message.
+
+Public exports:
+  public-key.asc             Full public key for people who encrypt files for you
+  github-signing-public.asc  GitHub commit verification; omits hybrid encryption subkeys
 
 Next steps:
   git config --global user.signingkey "$NEW_S!"
@@ -263,8 +311,9 @@ else
 fi
 cat <<EOF
   gpgconf --kill gpg-agent && gpgconf --launch gpg-agent && ssh-add -L
-  gh gpg-key delete $(printf '%s' "$FPR" | tail -c 16)
-  gh gpg-key add "$OUT/public-key.asc" --title "GPG key"
+  gh gpg-key list    # if replacing an existing entry, confirm its key ID first
+  gh gpg-key delete $(printf '%s' "$FPR" | tail -c 16)    # only if listed
+  gh gpg-key add "$OUT/github-signing-public.asc" --title "GPG key"
   gh ssh-key list    # then: gh ssh-key delete <ID of the old key>
   gh ssh-key add "$OUT/id_gpg.pub" --title "GPG auth subkey"
   gpg --keyserver hkps://keys.openpgp.org --send-keys $FPR   # if you published before
